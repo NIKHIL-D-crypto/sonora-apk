@@ -5,8 +5,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.util.Base64;
+import android.util.Log;
 
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.media3.common.MediaMetadata;
 
@@ -15,10 +15,18 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "SonoraNativeMedia")
+@CapacitorPlugin(
+        name = "SonoraNativeMedia",
+        permissions = {
+                @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS})
+        }
+)
 public class SonoraNativeMediaPlugin extends Plugin {
-    private boolean notificationPermissionRequested;
+    private static final String TAG = "SonoraNativeMedia";
+    private boolean notificationPermissionRequestInFlight;
 
     @Override public void load() {
         SonoraPlaybackService.sink = (a, ms) -> {
@@ -38,30 +46,51 @@ public class SonoraNativeMediaPlugin extends Plugin {
         float speed = c.getDouble("speed", 1.0).floatValue();
         String id = c.getString("id", ""), art = c.getString("art", "");
         MediaMetadata.Builder m = new MediaMetadata.Builder()
-                .setTitle(c.getString("title", "")).setArtist(c.getString("artist", "")).setAlbumTitle(c.getString("album", ""));
+                .setTitle(c.getString("title", ""))
+                .setArtist(c.getString("artist", ""))
+                .setAlbumTitle(c.getString("album", ""));
         if (!art.isEmpty()) m.setArtworkData(Base64.decode(art, Base64.DEFAULT), MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+
         SonoraPlaybackService.H.post(() -> {
             SonoraPlaybackService.Proxy p = SonoraPlaybackService.proxy();
-            if (clear) { p.clear(); return; }
-            if (newTrack) p.setMeta(id, m.build());
-            p.setState(playing, pos, dur, speed);
-            if (playing && Build.VERSION.SDK_INT >= 33
-                    && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                // Ask in context, when the user starts playback, rather than at app launch.
-                if (!notificationPermissionRequested && getActivity() != null) {
-                    notificationPermissionRequested = true;
-                    ActivityCompat.requestPermissions(getActivity(), new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-                }
+            if (clear) {
+                p.clear();
+                c.resolve();
                 return;
             }
+            if (newTrack) p.setMeta(id, m.build());
+            p.setState(playing, pos, dur, speed);
+
+            // Start the media session even when notification permission is denied. Android still
+            // requires the foreground-service notification; denial can hide it from the drawer.
             if (playing && p.hasMedia() && !SonoraPlaybackService.up) {
                 try {
-                    ContextCompat.startForegroundService(getContext(), new Intent(getContext(), SonoraPlaybackService.class));
-                } catch (Exception e) { // Android 12+ blocks this from the background
-                    // ignored: JS keeps playing, only the notification is missing
+                    ContextCompat.startForegroundService(
+                            getContext(), new Intent(getContext(), SonoraPlaybackService.class));
+                } catch (Exception e) {
+                    Log.e(TAG, "Unable to start media playback service", e);
                 }
             }
+
+            // Ask while playback starts in the foreground. Starting the media session must not
+            // wait for the user to answer: otherwise playback continues without its media session.
+            if (playing && Build.VERSION.SDK_INT >= 33
+                    && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                    && getActivity() != null
+                    && !notificationPermissionRequestInFlight) {
+                notificationPermissionRequestInFlight = true;
+                requestPermissionForAlias("notifications", c, "notificationPermissionResult");
+                return;
+            }
+            c.resolve();
         });
-        c.resolve();
+    }
+
+    @PermissionCallback
+    private void notificationPermissionResult(PluginCall call) {
+        notificationPermissionRequestInFlight = false;
+        // The service was started before the dialog. Resolve whether the user grants or denies.
+        call.resolve();
     }
 }
