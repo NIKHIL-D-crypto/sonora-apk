@@ -18,6 +18,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "SonoraNativeMedia")
 public class SonoraNativeMediaPlugin extends Plugin {
+    private boolean notificationPermissionRequested;
+
     @Override public void load() {
         SonoraPlaybackService.sink = (a, ms) -> {
             JSObject o = new JSObject();
@@ -25,10 +27,6 @@ public class SonoraNativeMediaPlugin extends Plugin {
             o.put("t", ms);
             notifyListeners("action", o);
         };
-        // Android 13+: without this the media notification is hidden.
-        if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
-                && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            ActivityCompat.requestPermissions(getActivity(), new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
     }
 
     /** {clear:true} | {pos,dur,playing,speed, [id,title,artist,album,art(base64 jpeg)]} — meta only sent on track change. */
@@ -47,6 +45,15 @@ public class SonoraNativeMediaPlugin extends Plugin {
             if (clear) { p.clear(); return; }
             if (newTrack) p.setMeta(id, m.build());
             p.setState(playing, pos, dur, speed);
+            if (playing && Build.VERSION.SDK_INT >= 33
+                    && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                // Ask in context, when the user starts playback, rather than at app launch.
+                if (!notificationPermissionRequested && getActivity() != null) {
+                    notificationPermissionRequested = true;
+                    ActivityCompat.requestPermissions(getActivity(), new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+                }
+                return;
+            }
             if (playing && p.hasMedia() && !SonoraPlaybackService.up) {
                 try {
                     ContextCompat.startForegroundService(getContext(), new Intent(getContext(), SonoraPlaybackService.class));
