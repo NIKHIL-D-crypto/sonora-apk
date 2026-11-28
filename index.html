@@ -304,10 +304,12 @@ const audio=$('audio'),urls=new Map(),NOTE='<svg><use href="#i-note"/></svg>';
 /* ---------- native Android notification / lock screen (no-op in browsers) ---------- */
 let NM=null;try{if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())NM=Capacitor.registerPlugin('SonoraNativeMedia')}catch{}
 function nmArt(u){return new Promise(r=>{if(!u)return r('');const i=new Image();i.onload=()=>{try{const c=document.createElement('canvas'),k=Math.min(1,512/Math.max(i.width,i.height));c.width=i.width*k|0;c.height=i.height*k|0;c.getContext('2d').drawImage(i,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.85).split(',')[1])}catch{r('')}};i.onerror=()=>r('');i.src=u})}
+let nmId=null;
 async function nm(meta,u){if(!NM)return;const t=byId(cur);let m={};
- if(!t)return void NM.update({clear:true}).catch(()=>{});
- if(meta){const art=await nmArt(u);if(cur!==t.id)return;m={id:t.id,title:t.name,artist:who(t),album:t.album||'SONORA',art}}
- const d=audio.duration;NM.update({...m,pos:Math.round(audio.currentTime*1e3),dur:Math.round((d>0&&isFinite(d)?d:t.dur||0)*1e3),playing:!audio.paused,speed:audio.playbackRate||1}).catch(()=>{})}
+ if(!t){nmId=null;return void NM.update({clear:true}).catch(()=>{})}
+ if(!meta&&nmId!==t.id)return; // metadata still loading; it carries the state too
+ if(meta){const art=await nmArt(u);if(cur!==t.id)return;nmId=t.id;m={id:t.id,title:t.name,artist:who(t),album:t.album||'SONORA',art}}
+ const d=audio.duration;NM.update({...m,pos:Math.round(audio.currentTime*1e3),dur:Math.round((d>0&&isFinite(d)?d:t.dur||0)*1e3),playing:!audio.paused,speed:audio.playbackRate||1}).catch(e=>sErr('NM: '+(e&&e.message||e)))}
 try{if(NM){['play','pause','seeked','ratechange','durationchange'].forEach(e=>audio.addEventListener(e,()=>nm()));
  NM.addListener('action',e=>{const a=e.a;if(a==='play'){if(audio.paused)toggle()}else if(a==='pause')audio.pause();else if(a==='next')next(false);else if(a==='prev')prev();else if(a==='seek')audio.currentTime=e.t/1e3}).catch(()=>{})}}catch{}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
