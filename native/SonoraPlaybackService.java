@@ -53,6 +53,8 @@ public class SonoraPlaybackService extends MediaSessionService {
 
         Proxy() { super(Looper.getMainLooper()); }
 
+        boolean hasMedia() { return has; }
+
         void clear() { has = false; playing = false; invalidateState(); }
 
         void setMeta(String id, MediaMetadata meta) { this.id = id; this.meta = meta; has = true; }

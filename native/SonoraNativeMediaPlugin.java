@@ -47,12 +47,14 @@ public class SonoraNativeMediaPlugin extends Plugin {
             if (clear) { p.clear(); return; }
             if (newTrack) p.setMeta(id, m.build());
             p.setState(playing, pos, dur, speed);
+            if (playing && p.hasMedia() && !SonoraPlaybackService.up) {
+                try {
+                    ContextCompat.startForegroundService(getContext(), new Intent(getContext(), SonoraPlaybackService.class));
+                } catch (Exception e) { // Android 12+ blocks this from the background
+                    // ignored: JS keeps playing, only the notification is missing
+                }
+            }
         });
-        if (playing && !SonoraPlaybackService.up) {
-            try {
-                ContextCompat.startForegroundService(getContext(), new Intent(getContext(), SonoraPlaybackService.class));
-            } catch (Exception ignored) { } // Android 12+ blocks this from the background
-        }
         c.resolve();
     }
 }
