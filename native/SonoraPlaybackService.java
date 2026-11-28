@@ -112,7 +112,15 @@ public class SonoraPlaybackService extends MediaSessionService {
     }
 
     @Nullable @Override public MediaSession onGetSession(MediaSession.ControllerInfo c) { return session; }
+    @Override public void onUpdateNotification(MediaSession session, boolean startInForegroundRequired) {
+    Log.i("SonoraPlaybackService",
+            "Notification update: foreground=" + startInForegroundRequired
+            + ", playing=" + session.getPlayer().isPlaying()
+            + ", playWhenReady=" + session.getPlayer().getPlayWhenReady()
+            + ", mediaItems=" + session.getPlayer().getMediaItemCount());
 
+    super.onUpdateNotification(session, startInForegroundRequired);
+    }
     @Override public void onTaskRemoved(android.content.Intent root) {
         Proxy p = proxy();
         if (!p.getPlayWhenReady()) stopSelf(); // keep playing in background when swiped away
